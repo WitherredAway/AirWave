@@ -26,7 +26,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.AlertDialog
@@ -65,7 +64,6 @@ import com.witherredaway.airwave.model.ColorMode
 import com.witherredaway.airwave.model.ContentType
 import com.witherredaway.airwave.model.DisplayMode
 import com.witherredaway.airwave.model.DotStyle
-import com.witherredaway.airwave.model.NeonPalette
 import com.witherredaway.airwave.model.SavedPreset
 import com.witherredaway.airwave.model.WaveConfig
 import com.witherredaway.airwave.render.BannerGrid
@@ -86,7 +84,15 @@ fun SetupScreen(
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
     var presetNameInput by remember { mutableStateOf("") }
-    var editingColorTarget by remember { mutableStateOf<String?>(null) }
+
+    val openSaveDialog: () -> Unit = {
+        presetNameInput = if (config.contentType == ContentType.TEXT) {
+            config.text.take(16)
+        } else {
+            "My Pixel Art"
+        }
+        showSaveDialog = true
+    }
 
     val grid = remember(config.contentType, config.text, config.pixelArt, config.pixelArtColors) {
         when (config.contentType) {
@@ -161,16 +167,7 @@ fun SetupScreen(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(
-                    onClick = {
-                        presetNameInput = if (config.contentType == ContentType.TEXT) {
-                            config.text.take(16)
-                        } else {
-                            "My Pixel Art"
-                        }
-                        showSaveDialog = true
-                    }
-                ) {
+                IconButton(onClick = openSaveDialog) {
                     Icon(
                         imageVector = Icons.Default.BookmarkAdd,
                         contentDescription = "Save preset",
@@ -248,6 +245,45 @@ fun SetupScreen(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
+
+                            SectionLabel("Text Color")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ColorMode.entries.forEach { mode ->
+                                    FilterChip(
+                                        selected = config.colorMode == mode,
+                                        onClick = { onConfigChange(config.copy(colorMode = mode)) },
+                                        label = { Text(mode.label) }
+                                    )
+                                }
+                            }
+
+                            if (config.colorMode != ColorMode.RAINBOW) {
+                                if (config.colorMode == ColorMode.GRADIENT) {
+                                    Text(
+                                        text = "Start Color",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                ColorSelectorRow(
+                                    selectedArgb = config.primaryColorArgb,
+                                    pickerTitle = if (config.colorMode == ColorMode.GRADIENT) "Pick Start Color" else "Pick Text Color",
+                                    onColorSelected = { onConfigChange(config.copy(primaryColorArgb = it)) }
+                                )
+                            }
+
+                            if (config.colorMode == ColorMode.GRADIENT) {
+                                Text(
+                                    text = "End Color",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                ColorSelectorRow(
+                                    selectedArgb = config.secondaryColorArgb,
+                                    pickerTitle = "Pick End Color",
+                                    onColorSelected = { onConfigChange(config.copy(secondaryColorArgb = it)) }
+                                )
+                            }
                         }
                         ContentType.PIXEL_ART -> {
                             PixelArtEditor(
@@ -263,7 +299,8 @@ fun SetupScreen(
                                             pixelArtColors = updatedColors
                                         )
                                     )
-                                }
+                                },
+                                onSavePreset = openSaveDialog
                             )
                         }
                     }
@@ -304,54 +341,6 @@ fun SetupScreen(
                                 label = { Text(style.label) }
                             )
                         }
-                    }
-                }
-            }
-
-            // Color & Style Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(16.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    SectionLabel("Color Mode")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ColorMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = config.colorMode == mode,
-                                onClick = { onConfigChange(config.copy(colorMode = mode)) },
-                                label = { Text(mode.label) }
-                            )
-                        }
-                    }
-
-                    if (config.colorMode != ColorMode.RAINBOW) {
-                        Text(
-                            text = if (config.colorMode == ColorMode.GRADIENT) "Start Color" else "LED Color",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        ColorSwatchRow(
-                            selectedArgb = config.primaryColorArgb,
-                            onSelect = { onConfigChange(config.copy(primaryColorArgb = it)) },
-                            onOpenCustomPicker = { editingColorTarget = "primary" }
-                        )
-                    }
-
-                    if (config.colorMode == ColorMode.GRADIENT) {
-                        Text(
-                            text = "End Color",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        ColorSwatchRow(
-                            selectedArgb = config.secondaryColorArgb,
-                            onSelect = { onConfigChange(config.copy(secondaryColorArgb = it)) },
-                            onOpenCustomPicker = { editingColorTarget = "secondary" }
-                        )
                     }
                 }
             }
@@ -416,26 +405,6 @@ fun SetupScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
         }
-    }
-
-    editingColorTarget?.let { target ->
-        val isPrimary = target == "primary"
-        ColorPickerDialog(
-            title = if (isPrimary) {
-                if (config.colorMode == ColorMode.GRADIENT) "Pick Start Color" else "Pick LED Color"
-            } else {
-                "Pick End Color"
-            },
-            initialColorArgb = if (isPrimary) config.primaryColorArgb else config.secondaryColorArgb,
-            onDismiss = { editingColorTarget = null },
-            onColorSelected = { chosen ->
-                onConfigChange(
-                    if (isPrimary) config.copy(primaryColorArgb = chosen)
-                    else config.copy(secondaryColorArgb = chosen)
-                )
-                editingColorTarget = null
-            }
-        )
     }
 
     if (showSaveDialog) {
@@ -609,58 +578,6 @@ private fun PresetChip(
                 contentDescription = "Delete preset",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(14.dp)
-            )
-        }
-    }
-}
-
-@Composable
-private fun ColorSwatchRow(
-    selectedArgb: Long,
-    onSelect: (Long) -> Unit,
-    onOpenCustomPicker: () -> Unit
-) {
-    val isCustomSelected = NeonPalette.SWATCHES.none { it.second == selectedArgb }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(if (isCustomSelected) Color(selectedArgb) else MaterialTheme.colorScheme.surfaceVariant)
-                .border(
-                    width = if (isCustomSelected) 3.dp else 1.dp,
-                    color = if (isCustomSelected) Color.White else MaterialTheme.colorScheme.primary,
-                    shape = CircleShape
-                )
-                .clickable(onClick = onOpenCustomPicker),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.Palette,
-                contentDescription = "Custom color picker",
-                tint = if (isCustomSelected) Color.Black else MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        NeonPalette.SWATCHES.forEach { (_, argb) ->
-            val selected = argb == selectedArgb
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(Color(argb))
-                    .border(
-                        width = if (selected) 3.dp else 1.dp,
-                        color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
-                        shape = CircleShape
-                    )
-                    .clickable { onSelect(argb) }
             )
         }
     }
