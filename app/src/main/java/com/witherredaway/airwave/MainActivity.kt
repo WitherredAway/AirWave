@@ -99,6 +99,9 @@ private fun AirWaveApp() {
                 onDeletePreset = { id ->
                     scope.launch { repository.deletePreset(id) }
                 },
+                onResetPresets = {
+                    scope.launch { repository.resetPresets() }
+                },
                 onOpenTutorial = { manualTutorialOpen = true },
                 onLaunchWave = { isWaving = true }
             )

@@ -26,7 +26,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +38,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
@@ -77,16 +80,18 @@ fun SetupScreen(
     onConfigChange: (WaveConfig) -> Unit,
     onSavePreset: (String) -> Unit,
     onDeletePreset: (String) -> Unit,
+    onResetPresets: () -> Unit,
     onOpenTutorial: () -> Unit,
     onLaunchWave: () -> Unit
 ) {
     var showSaveDialog by remember { mutableStateOf(false) }
     var presetNameInput by remember { mutableStateOf("") }
+    var editingColorTarget by remember { mutableStateOf<String?>(null) }
 
-    val grid = remember(config.contentType, config.text, config.pixelArt) {
+    val grid = remember(config.contentType, config.text, config.pixelArt, config.pixelArtColors) {
         when (config.contentType) {
             ContentType.TEXT -> BannerGrid.fromText(config.text)
-            ContentType.PIXEL_ART -> BannerGrid.fromPixelArt(config.pixelArt)
+            ContentType.PIXEL_ART -> BannerGrid.fromPixelArt(config.pixelArt, config.pixelArtColors)
         }
     }
 
@@ -177,10 +182,10 @@ fun SetupScreen(
             // Live simulated wave preview
             SimulatedWavePreview(grid = grid, config = config)
 
-            // Saved Presets Carousel
-            if (presets.isNotEmpty()) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionLabel("Saved Presets")
+            // Saved Presets Carousel (with Reset button when empty)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel("Saved Presets")
+                if (presets.isNotEmpty()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -194,6 +199,19 @@ fun SetupScreen(
                                 onDelete = { onDeletePreset(preset.id) }
                             )
                         }
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onResetPresets,
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.RestartAlt,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Reset Default Presets")
                     }
                 }
             }
@@ -234,11 +252,17 @@ fun SetupScreen(
                         ContentType.PIXEL_ART -> {
                             PixelArtEditor(
                                 pixels = config.pixelArt,
+                                pixelColors = config.pixelArtColors,
                                 colorMode = config.colorMode,
                                 primaryColorArgb = config.primaryColorArgb,
                                 secondaryColorArgb = config.secondaryColorArgb,
-                                onPixelsChanged = { updated ->
-                                    onConfigChange(config.copy(pixelArt = updated))
+                                onArtChanged = { updatedPixels, updatedColors ->
+                                    onConfigChange(
+                                        config.copy(
+                                            pixelArt = updatedPixels,
+                                            pixelArtColors = updatedColors
+                                        )
+                                    )
                                 }
                             )
                         }
@@ -312,7 +336,8 @@ fun SetupScreen(
                         )
                         ColorSwatchRow(
                             selectedArgb = config.primaryColorArgb,
-                            onSelect = { onConfigChange(config.copy(primaryColorArgb = it)) }
+                            onSelect = { onConfigChange(config.copy(primaryColorArgb = it)) },
+                            onOpenCustomPicker = { editingColorTarget = "primary" }
                         )
                     }
 
@@ -324,7 +349,8 @@ fun SetupScreen(
                         )
                         ColorSwatchRow(
                             selectedArgb = config.secondaryColorArgb,
-                            onSelect = { onConfigChange(config.copy(secondaryColorArgb = it)) }
+                            onSelect = { onConfigChange(config.copy(secondaryColorArgb = it)) },
+                            onOpenCustomPicker = { editingColorTarget = "secondary" }
                         )
                     }
                 }
@@ -390,6 +416,26 @@ fun SetupScreen(
 
             Spacer(modifier = Modifier.height(12.dp))
         }
+    }
+
+    editingColorTarget?.let { target ->
+        val isPrimary = target == "primary"
+        ColorPickerDialog(
+            title = if (isPrimary) {
+                if (config.colorMode == ColorMode.GRADIENT) "Pick Start Color" else "Pick LED Color"
+            } else {
+                "Pick End Color"
+            },
+            initialColorArgb = if (isPrimary) config.primaryColorArgb else config.secondaryColorArgb,
+            onDismiss = { editingColorTarget = null },
+            onColorSelected = { chosen ->
+                onConfigChange(
+                    if (isPrimary) config.copy(primaryColorArgb = chosen)
+                    else config.copy(secondaryColorArgb = chosen)
+                )
+                editingColorTarget = null
+            }
+        )
     }
 
     if (showSaveDialog) {
@@ -490,11 +536,9 @@ private fun SimulatedWavePreview(
                 for (r in 0 until grid.height) {
                     if (!grid.isLit(srcCol, r)) continue
                     val baseColor = Color(
-                        BannerGrid.sampleColorArgb(
+                        grid.resolveColorArgb(
                             col = srcCol,
                             row = r,
-                            width = grid.width,
-                            height = grid.height,
                             colorMode = config.colorMode,
                             primaryArgb = config.primaryColorArgb,
                             secondaryArgb = config.secondaryColorArgb
@@ -573,14 +617,37 @@ private fun PresetChip(
 @Composable
 private fun ColorSwatchRow(
     selectedArgb: Long,
-    onSelect: (Long) -> Unit
+    onSelect: (Long) -> Unit,
+    onOpenCustomPicker: () -> Unit
 ) {
+    val isCustomSelected = NeonPalette.SWATCHES.none { it.second == selectedArgb }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(if (isCustomSelected) Color(selectedArgb) else MaterialTheme.colorScheme.surfaceVariant)
+                .border(
+                    width = if (isCustomSelected) 3.dp else 1.dp,
+                    color = if (isCustomSelected) Color.White else MaterialTheme.colorScheme.primary,
+                    shape = CircleShape
+                )
+                .clickable(onClick = onOpenCustomPicker),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Palette,
+                contentDescription = "Custom color picker",
+                tint = if (isCustomSelected) Color.Black else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
         NeonPalette.SWATCHES.forEach { (_, argb) ->
             val selected = argb == selectedArgb
             Box(

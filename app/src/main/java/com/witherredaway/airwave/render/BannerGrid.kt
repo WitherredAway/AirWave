@@ -12,18 +12,39 @@ import kotlin.math.roundToInt
 class BannerGrid(
     val width: Int,
     val height: Int,
-    private val pixels: BooleanArray
+    private val pixels: BooleanArray,
+    private val pixelColors: LongArray? = null
 ) {
     init {
         require(width > 0 && height > 0) { "Grid dimensions must be positive" }
         require(pixels.size == width * height) {
             "Expected ${width * height} pixels, got ${pixels.size}"
         }
+        require(pixelColors == null || pixelColors.size == width * height) {
+            "Expected ${width * height} pixel colors"
+        }
     }
 
     fun isLit(col: Int, row: Int): Boolean {
         if (col !in 0 until width || row !in 0 until height) return false
         return pixels[row * width + col]
+    }
+
+    fun colorAt(col: Int, row: Int): Long {
+        if (col !in 0 until width || row !in 0 until height) return 0L
+        return pixelColors?.get(row * width + col) ?: 0L
+    }
+
+    fun resolveColorArgb(
+        col: Int,
+        row: Int,
+        colorMode: ColorMode,
+        primaryArgb: Long,
+        secondaryArgb: Long
+    ): Long {
+        val custom = colorAt(col, row)
+        if (custom != 0L) return custom
+        return sampleColorArgb(col, row, width, height, colorMode, primaryArgb, secondaryArgb)
     }
 
     fun columnAt(phase: Float, mirror: Boolean = false): Int {
@@ -36,12 +57,18 @@ class BannerGrid(
 
     fun mirrored(): BannerGrid {
         val out = BooleanArray(width * height)
+        val outColors = pixelColors?.let { LongArray(width * height) }
         for (r in 0 until height) {
             for (c in 0 until width) {
-                out[r * width + (width - 1 - c)] = pixels[r * width + c]
+                val src = r * width + c
+                val dst = r * width + (width - 1 - c)
+                out[dst] = pixels[src]
+                if (outColors != null && pixelColors != null) {
+                    outColors[dst] = pixelColors[src]
+                }
             }
         }
-        return BannerGrid(width, height, out)
+        return BannerGrid(width, height, out, outColors)
     }
 
     companion object {
@@ -49,20 +76,27 @@ class BannerGrid(
 
         fun fromPixelArt(
             art: List<Boolean>,
+            artColors: List<Long> = emptyList(),
             artWidth: Int = PixelArtDimensions.WIDTH,
             artHeight: Int = PixelArtDimensions.HEIGHT
         ): BannerGrid {
             val totalWidth = artWidth + EDGE_PAD_COLUMNS * 2
             val out = BooleanArray(totalWidth * artHeight)
+            val hasCustomColors = artColors.size == artWidth * artHeight && artColors.any { it != 0L }
+            val outColors = if (hasCustomColors) LongArray(totalWidth * artHeight) else null
             for (r in 0 until artHeight) {
                 for (c in 0 until artWidth) {
                     val idx = r * artWidth + c
                     if (idx < art.size && art[idx]) {
-                        out[r * totalWidth + (c + EDGE_PAD_COLUMNS)] = true
+                        val dst = r * totalWidth + (c + EDGE_PAD_COLUMNS)
+                        out[dst] = true
+                        if (outColors != null) {
+                            outColors[dst] = artColors[idx]
+                        }
                     }
                 }
             }
-            return BannerGrid(totalWidth, artHeight, out)
+            return BannerGrid(totalWidth, artHeight, out, outColors)
         }
 
         /**

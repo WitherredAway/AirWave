@@ -54,10 +54,10 @@ fun WaveScreen(
     onExit: () -> Unit
 ) {
     val context = LocalContext.current
-    val grid = remember(config.contentType, config.text, config.pixelArt, config.mirrorMode) {
+    val grid = remember(config.contentType, config.text, config.pixelArt, config.pixelArtColors, config.mirrorMode) {
         val base = when (config.contentType) {
             ContentType.TEXT -> BannerGrid.fromText(config.text)
-            ContentType.PIXEL_ART -> BannerGrid.fromPixelArt(config.pixelArt)
+            ContentType.PIXEL_ART -> BannerGrid.fromPixelArt(config.pixelArt, config.pixelArtColors)
         }
         if (config.mirrorMode) base.mirrored() else base
     }
@@ -247,11 +247,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawPovStrip(
     for (row in 0 until grid.height) {
         if (!grid.isLit(col, row)) continue
         val color = Color(
-            BannerGrid.sampleColorArgb(
+            grid.resolveColorArgb(
                 col = col,
                 row = row,
-                width = grid.width,
-                height = grid.height,
                 colorMode = config.colorMode,
                 primaryArgb = config.primaryColorArgb,
                 secondaryArgb = config.secondaryColorArgb
@@ -309,11 +307,9 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawSlitWindow(
         for (row in 0 until grid.height) {
             if (!grid.isLit(col, row)) continue
             val color = Color(
-                BannerGrid.sampleColorArgb(
+                grid.resolveColorArgb(
                     col = col,
                     row = row,
-                    width = grid.width,
-                    height = grid.height,
                     colorMode = config.colorMode,
                     primaryArgb = config.primaryColorArgb,
                     secondaryArgb = config.secondaryColorArgb

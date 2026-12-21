@@ -94,6 +94,12 @@ class PresetRepository(private val context: Context) {
         }
     }
 
+    suspend fun resetPresets() {
+        context.airWaveDataStore.edit { prefs ->
+            prefs[presetsKey] = encodePresets(defaultPresets())
+        }
+    }
+
     companion object {
         fun defaultPresets(): List<SavedPreset> = listOf(
             SavedPreset(
@@ -104,7 +110,7 @@ class PresetRepository(private val context: Context) {
                     text = "HELLO!",
                     displayMode = DisplayMode.POV_STRIP,
                     colorMode = ColorMode.SOLID,
-                    primaryColorArgb = 0xFF00E5FF
+                    primaryColorArgb = 0xFFFFAB00
                 )
             ),
             SavedPreset(
@@ -177,6 +183,9 @@ class PresetRepository(private val context: Context) {
             put("contentType", config.contentType.name)
             put("text", config.text)
             put("pixelArt", config.pixelArt.joinToString("") { if (it) "1" else "0" })
+            if (config.pixelArtColors.size == PixelArtDimensions.TOTAL && config.pixelArtColors.any { it != 0L }) {
+                put("pixelArtColors", config.pixelArtColors.joinToString(",") { it.toString(16) })
+            }
             put("displayMode", config.displayMode.name)
             put("dotStyle", config.dotStyle.name)
             put("colorMode", config.colorMode.name)
@@ -196,12 +205,20 @@ class PresetRepository(private val context: Context) {
             } else {
                 PixelArtPresets.HEART.pixels
             }
+            val rawColors = obj.optString("pixelArtColors", "")
+            val pixelArtColors = if (rawColors.isNotBlank()) {
+                val parsed = rawColors.split(",").mapNotNull { it.toLongOrNull(16) }
+                if (parsed.size == PixelArtDimensions.TOTAL) parsed else emptyList()
+            } else {
+                emptyList()
+            }
             return WaveConfig(
                 contentType = runCatching {
                     ContentType.valueOf(obj.optString("contentType", ContentType.TEXT.name))
                 }.getOrDefault(ContentType.TEXT),
                 text = obj.optString("text", "HELLO!"),
                 pixelArt = pixelArt,
+                pixelArtColors = pixelArtColors,
                 displayMode = runCatching {
                     DisplayMode.valueOf(obj.optString("displayMode", DisplayMode.POV_STRIP.name))
                 }.getOrDefault(DisplayMode.POV_STRIP),
@@ -211,8 +228,8 @@ class PresetRepository(private val context: Context) {
                 colorMode = runCatching {
                     ColorMode.valueOf(obj.optString("colorMode", ColorMode.SOLID.name))
                 }.getOrDefault(ColorMode.SOLID),
-                primaryColorArgb = obj.optLong("primaryColorArgb", 0xFF00E5FF),
-                secondaryColorArgb = obj.optLong("secondaryColorArgb", 0xFFFF4081),
+                primaryColorArgb = obj.optLong("primaryColorArgb", 0xFFFFAB00),
+                secondaryColorArgb = obj.optLong("secondaryColorArgb", 0xFFFF3D00),
                 mirrorMode = obj.optBoolean("mirrorMode", false),
                 autoPace = obj.optBoolean("autoPace", false),
                 autoPaceHz = obj.optDouble("autoPaceHz", 1.4).toFloat().coerceIn(0.5f, 3.0f),

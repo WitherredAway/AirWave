@@ -80,4 +80,22 @@ class BannerGridTest {
         val rainbowMid = BannerGrid.sampleColorArgb(5, 0, 10, 16, ColorMode.RAINBOW, start, end)
         assertTrue("Rainbow colors should vary across width", rainbowLeft != rainbowMid)
     }
+
+    @Test
+    fun pixelArtCustomColorsPersistAndMirrorCorrectly() {
+        val art = MutableList(PixelArtDimensions.TOTAL) { false }
+        val colors = MutableList(PixelArtDimensions.TOTAL) { 0L }
+        art[0] = true
+        colors[0] = 0xFFFF1744L
+        art[PixelArtDimensions.WIDTH - 1] = true
+        colors[PixelArtDimensions.WIDTH - 1] = 0xFF76FF03L
+
+        val grid = BannerGrid.fromPixelArt(art, colors)
+        assertEquals(0xFFFF1744L, grid.resolveColorArgb(2, 0, ColorMode.SOLID, 0xFFFFAB00L, 0xFFFFFFFFL))
+        assertEquals(0xFF76FF03L, grid.resolveColorArgb(grid.width - 3, 0, ColorMode.SOLID, 0xFFFFAB00L, 0xFFFFFFFFL))
+
+        val mirrored = grid.mirrored()
+        assertEquals(0xFF76FF03L, mirrored.resolveColorArgb(2, 0, ColorMode.SOLID, 0xFFFFAB00L, 0xFFFFFFFFL))
+        assertEquals(0xFFFF1744L, mirrored.resolveColorArgb(mirrored.width - 3, 0, ColorMode.SOLID, 0xFFFFAB00L, 0xFFFFFFFFL))
+    }
 }
