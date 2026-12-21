@@ -350,9 +350,9 @@ private fun TutorialIllustrationBox(
     illustration: TutorialIllustration,
     timeSec: Float
 ) {
-    val cyan = Color(0xFF00E5FF)
-    val pink = Color(0xFFFF4081)
-    val amber = Color(0xFFFFAB00)
+    val cyan = Color(0xFFFFAB00)
+    val pink = Color(0xFFFF3D00)
+    val amber = Color(0xFFFFD54F)
     val outline = MaterialTheme.colorScheme.outline
 
     Canvas(

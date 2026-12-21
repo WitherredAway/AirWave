@@ -31,11 +31,12 @@ data class WaveConfig(
     val contentType: ContentType = ContentType.TEXT,
     val text: String = "HELLO!",
     val pixelArt: List<Boolean> = PixelArtPresets.HEART.pixels,
+    val pixelArtColors: List<Long> = emptyList(),
     val displayMode: DisplayMode = DisplayMode.POV_STRIP,
     val dotStyle: DotStyle = DotStyle.LED_DOTS,
     val colorMode: ColorMode = ColorMode.SOLID,
-    val primaryColorArgb: Long = 0xFF00E5FF,
-    val secondaryColorArgb: Long = 0xFFFF4081,
+    val primaryColorArgb: Long = 0xFFFFAB00,
+    val secondaryColorArgb: Long = 0xFFFF3D00,
     val mirrorMode: Boolean = false,
     val autoPace: Boolean = false,
     val autoPaceHz: Float = 1.4f,
@@ -226,12 +227,12 @@ object PixelArtPresets {
 
 object NeonPalette {
     val SWATCHES: List<Pair<String, Long>> = listOf(
-        "Cyan" to 0xFF00E5FF,
-        "Neon Pink" to 0xFFFF4081,
         "Nokia Amber" to 0xFFFFAB00,
+        "Laser Red" to 0xFFFF1744,
+        "Neon Pink" to 0xFFFF4081,
+        "Cyan" to 0xFF00E5FF,
         "Electric Lime" to 0xFF76FF03,
         "Ultraviolet" to 0xFF7C4DFF,
-        "Laser Red" to 0xFFFF1744,
         "Pure White" to 0xFFFFFFFF
     )
 }
