@@ -98,4 +98,20 @@ class BannerGridTest {
         assertEquals(0xFF76FF03L, mirrored.resolveColorArgb(2, 0, ColorMode.SOLID, 0xFFFFAB00L, 0xFFFFFFFFL))
         assertEquals(0xFFFF1744L, mirrored.resolveColorArgb(mirrored.width - 3, 0, ColorMode.SOLID, 0xFFFFAB00L, 0xFFFFFFFFL))
     }
+
+    @Test
+    fun dragLineInterpolationCoversEveryCellWithoutGaps() {
+        val visited = mutableListOf<Pair<Int, Int>>()
+        com.witherredaway.airwave.ui.forEachLineCell(0, 0, 4, 2) { c, r ->
+            visited.add(c to r)
+        }
+        assertEquals(0 to 0, visited.first())
+        assertEquals(4 to 2, visited.last())
+        assertEquals(5, visited.size)
+        for (i in 1 until visited.size) {
+            val dx = kotlin.math.abs(visited[i].first - visited[i - 1].first)
+            val dy = kotlin.math.abs(visited[i].second - visited[i - 1].second)
+            assertTrue("Consecutive cells must be adjacent", dx <= 1 && dy <= 1)
+        }
+    }
 }
