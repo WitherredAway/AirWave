@@ -89,16 +89,34 @@ fun WaveScreen(
         motionController.hapticsEnabled = config.hapticsEnabled
     }
 
-    // Immersive fullscreen + max brightness + wake lock while waving
+    // Immersive fullscreen + max brightness + highest refresh rate (90/120Hz) + wake lock
     DisposableEffect(context) {
-        val window = (context as? Activity)?.window
+        val activity = context as? Activity
+        val window = activity?.window
         val originalBrightness = window?.attributes?.screenBrightness
             ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        val originalDisplayModeId = window?.attributes?.preferredDisplayModeId ?: 0
         val insetsController = window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+
+        val highestRefreshModeId = runCatching {
+            val display = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                activity?.display
+            } else {
+                @Suppress("DEPRECATION")
+                activity?.windowManager?.defaultDisplay
+            }
+            display?.supportedModes
+                ?.maxByOrNull { it.refreshRate }
+                ?.modeId
+                ?: 0
+        }.getOrDefault(0)
 
         window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window?.attributes = window?.attributes?.apply {
             screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL
+            if (highestRefreshModeId != 0) {
+                preferredDisplayModeId = highestRefreshModeId
+            }
         }
         insetsController?.apply {
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -110,6 +128,7 @@ fun WaveScreen(
             window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             window?.attributes = window?.attributes?.apply {
                 screenBrightness = originalBrightness
+                preferredDisplayModeId = originalDisplayModeId
             }
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
         }
@@ -161,11 +180,16 @@ fun WaveScreen(
             drawRect(color = Color.Black, size = size)
 
             when (config.displayMode) {
-                DisplayMode.POV_STRIP -> drawPovStrip(
-                    grid = grid,
-                    config = config,
-                    phase = swingState.phase
-                )
+                DisplayMode.POV_STRIP -> {
+                    // Blank the LED strip when stationary so pausing doesn't leave a bright vertical bar
+                    if (swingState.isActive || config.autoPace) {
+                        drawPovStrip(
+                            grid = grid,
+                            config = config,
+                            phase = swingState.phase
+                        )
+                    }
+                }
                 DisplayMode.SLIT_WINDOW -> drawSlitWindow(
                     grid = grid,
                     config = config,

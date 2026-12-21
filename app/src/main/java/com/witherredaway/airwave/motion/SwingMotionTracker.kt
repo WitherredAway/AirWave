@@ -4,6 +4,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.sin
 
 enum class SwingEdge {
     LEFT,
@@ -24,21 +25,28 @@ data class SwingState(
 )
 
 /**
- * Sensor-fusion tracker that maps back-and-forth arm waving to a spatially locked
- * phase in [0f, 1f].
+ * Reversal-calibrated sensor-fusion tracker that locks a virtual banner to physical
+ * mid-air space during back-and-forth arm waves.
  *
- * When sweeping left->right, phase moves 0->1. On the return sweep right->left,
- * phase moves 1->0 so characters remain spatially anchored in mid-air rather than
- * mirroring backwards.
+ * Instead of aggressively decaying angle mid-sweep (which causes drift during slower
+ * waves), this tracks each left/right turnaround point and dynamically centers the
+ * arc between them, matching the user's natural arm swing width automatically.
  */
 class SwingMotionTracker(
     var sensitivity: Float = 1.0f,
     var mirrorMode: Boolean = false
 ) {
     private var angleRad: Float = 0f
-    private var peakAmplitude: Float = DEFAULT_AMPLITUDE_RAD
     private var filteredVelocity: Float = 0f
     private var lastGyroTimestampNs: Long = 0L
+
+    // Reversal-calibrated arc bounds (eliminates gyro drift without mid-sweep sag)
+    private var centerAngle: Float = 0f
+    private var halfSpan: Float = DEFAULT_HALF_SPAN_RAD
+    private var currentSweepMin: Float = 0f
+    private var currentSweepMax: Float = 0f
+    private var lastSign: Int = 0
+    private var idleSeconds: Float = 0f
 
     // Dominant axis energy tracking (handles both windshield-wiper Z and horizontal yaw Y)
     private var energyY: Float = 0f
@@ -60,9 +68,14 @@ class SwingMotionTracker(
 
     fun reset() {
         angleRad = 0f
-        peakAmplitude = DEFAULT_AMPLITUDE_RAD
         filteredVelocity = 0f
         lastGyroTimestampNs = 0L
+        centerAngle = 0f
+        halfSpan = DEFAULT_HALF_SPAN_RAD
+        currentSweepMin = 0f
+        currentSweepMax = 0f
+        lastSign = 0
+        idleSeconds = 0f
         energyY = 0f
         energyZ = 0f
         accelVelocity = 0f
@@ -77,7 +90,9 @@ class SwingMotionTracker(
 
     /**
      * Feed a gyroscope sample (rad/s in Android device coordinates).
-     * Z = roll (windshield-wiper forearm wave), Y = yaw (horizontal sweep).
+     * Held upright facing the viewer:
+     * - Windshield-wiper forearm wave rotates around Z (-gyroZ > 0 moves toward viewer's right)
+     * - Horizontal torso sweep rotates around Y (+gyroY > 0 moves toward viewer's right)
      */
     fun onGyroSample(gyroY: Float, gyroZ: Float, timestampNs: Long): SwingState {
         if (lastGyroTimestampNs == 0L) {
@@ -95,26 +110,41 @@ class SwingMotionTracker(
             return currentGyroState(timestampNs)
         }
 
-        // Smoothly track whether user is waving via windshield-wiper (Z) or horizontal sweep (Y)
         val decay = (1f - dt * 1.5f).coerceIn(0.5f, 0.99f)
         energyY = energyY * decay + abs(gyroY) * dt
         energyZ = energyZ * decay + abs(gyroZ) * dt
 
-        // Negate Z so waving right with screen facing viewer produces positive velocity
-        val rawOmega = if (energyZ >= energyY * 0.85f) -gyroZ else -gyroY
-        filteredVelocity = filteredVelocity * 0.35f + rawOmega * 0.65f
+        val rawOmega = if (energyZ >= energyY * 0.85f) -gyroZ else gyroY
+        filteredVelocity = filteredVelocity * 0.30f + rawOmega * 0.70f
 
-        // Integrate angular velocity with gentle high-pass recentering to eliminate gyro drift
-        val recenterDecay = (1f - dt * DRIFT_RECENTER_RATE).coerceIn(0.8f, 1f)
-        angleRad = angleRad * recenterDecay + filteredVelocity * dt
+        val isMoving = abs(filteredVelocity) > ACTIVE_OMEGA_THRESHOLD
+        if (isMoving) {
+            idleSeconds = 0f
+            angleRad += filteredVelocity * dt
+            if (angleRad < currentSweepMin) currentSweepMin = angleRad
+            if (angleRad > currentSweepMax) currentSweepMax = angleRad
 
-        // Adaptively track the user's swing amplitude
-        val absAngle = abs(angleRad)
-        if (absAngle > peakAmplitude) {
-            peakAmplitude = peakAmplitude * 0.6f + absAngle * 0.4f
+            val sign = if (filteredVelocity > 0f) 1 else -1
+            if (lastSign != 0 && sign != lastSign) {
+                // Reversal detected: update arc center and half-span from completed stroke
+                val observedSpan = (currentSweepMax - currentSweepMin) * 0.5f
+                if (observedSpan >= MIN_CALIBRATION_SPAN_RAD) {
+                    val observedCenter = (currentSweepMax + currentSweepMin) * 0.5f
+                    centerAngle = centerAngle * 0.45f + observedCenter * 0.55f
+                    halfSpan = (halfSpan * 0.5f + observedSpan * 0.5f)
+                        .coerceIn(MIN_HALF_SPAN_RAD, MAX_HALF_SPAN_RAD)
+                }
+                currentSweepMin = angleRad
+                currentSweepMax = angleRad
+            }
+            lastSign = sign
         } else {
-            val minAmp = (MIN_AMPLITUDE_RAD / sensitivity.coerceIn(0.4f, 2.5f))
-            peakAmplitude = max(minAmp, peakAmplitude * (1f - dt * AMPLITUDE_DECAY_RATE))
+            idleSeconds += dt
+            // Only recenter gently when the user has stopped waving
+            if (idleSeconds > 0.35f) {
+                val leak = (1f - dt * 2.0f).coerceIn(0.7f, 1f)
+                angleRad = centerAngle + (angleRad - centerAngle) * leak
+            }
         }
 
         return currentGyroState(timestampNs)
@@ -152,9 +182,8 @@ class SwingMotionTracker(
             accelX
         }
 
-        // Double integration with aggressive high-pass damping to prevent drift
-        accelVelocity = accelVelocity * (1f - dt * 2.2f).coerceIn(0.7f, 1f) + linearX * dt
-        accelPosition = accelPosition * (1f - dt * 2.2f).coerceIn(0.7f, 1f) + accelVelocity * dt
+        accelVelocity = accelVelocity * (1f - dt * 2.0f).coerceIn(0.7f, 1f) + linearX * dt
+        accelPosition = accelPosition * (1f - dt * 2.0f).coerceIn(0.7f, 1f) + accelVelocity * dt
 
         val absPos = abs(accelPosition)
         if (absPos > accelPeak) {
@@ -178,7 +207,7 @@ class SwingMotionTracker(
         val freq = frequencyHz.coerceIn(0.3f, 4.0f).toDouble()
         val omegaT = 2.0 * PI * freq * elapsedSec
         val rawPhase = (0.5 - 0.5 * cos(omegaT)).toFloat().coerceIn(0f, 1f)
-        val slope = kotlin.math.sin(omegaT).toFloat()
+        val slope = sin(omegaT).toFloat()
         val direction = when {
             slope > 0.05f -> SwingDirection.LEFT_TO_RIGHT
             slope < -0.05f -> SwingDirection.RIGHT_TO_LEFT
@@ -194,12 +223,13 @@ class SwingMotionTracker(
     }
 
     private fun currentGyroState(timestampNs: Long): SwingState {
-        val effectiveAmp = (peakAmplitude / sensitivity.coerceIn(0.4f, 2.5f))
-            .coerceAtLeast(0.15f)
-        val normalized = (angleRad / effectiveAmp).coerceIn(-1f, 1f)
+        val effectiveHalfSpan = (halfSpan / sensitivity.coerceIn(0.4f, 2.5f))
+            .coerceAtLeast(0.14f)
+        val relativeAngle = angleRad - centerAngle
+        val normalized = (relativeAngle / effectiveHalfSpan).coerceIn(-1f, 1f)
         val rawPhase = (normalized + 1f) * 0.5f
-        val isActive = abs(filteredVelocity) > ACTIVE_OMEGA_THRESHOLD ||
-            abs(angleRad) > ACTIVE_ANGLE_THRESHOLD
+        val isActive = idleSeconds < 0.25f &&
+            (abs(filteredVelocity) > ACTIVE_OMEGA_THRESHOLD || abs(relativeAngle) > 0.08f)
         val direction = when {
             filteredVelocity > ACTIVE_OMEGA_THRESHOLD -> SwingDirection.LEFT_TO_RIGHT
             filteredVelocity < -ACTIVE_OMEGA_THRESHOLD -> SwingDirection.RIGHT_TO_LEFT
@@ -256,14 +286,13 @@ class SwingMotionTracker(
 
     companion object {
         private const val MAX_DT_SEC = 0.1f
-        private const val DEFAULT_AMPLITUDE_RAD = 0.55f
-        private const val MIN_AMPLITUDE_RAD = 0.30f
-        private const val DRIFT_RECENTER_RATE = 0.9f
-        private const val AMPLITUDE_DECAY_RATE = 0.22f
-        private const val ACTIVE_OMEGA_THRESHOLD = 0.45f
-        private const val ACTIVE_ANGLE_THRESHOLD = 0.08f
+        private const val DEFAULT_HALF_SPAN_RAD = 0.45f
+        private const val MIN_HALF_SPAN_RAD = 0.25f
+        private const val MAX_HALF_SPAN_RAD = 1.40f
+        private const val MIN_CALIBRATION_SPAN_RAD = 0.15f
+        private const val ACTIVE_OMEGA_THRESHOLD = 0.35f
         private const val DEFAULT_ACCEL_PEAK = 0.18f
-        private const val EDGE_THRESHOLD = 0.08f
+        private const val EDGE_THRESHOLD = 0.07f
         private const val EDGE_DEBOUNCE_NS = 140_000_000L
     }
 }

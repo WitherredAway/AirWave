@@ -97,4 +97,29 @@ class SwingMotionTrackerTest {
         assertNotNull(maxP)
         assertTrue("Expected meaningful oscillation range, got $minP..$maxP", (maxP!! - minP!!) > 0.4f)
     }
+
+    @Test
+    fun horizontalYawSweepTracksPositiveGyroYAndCalibratesOnReversal() {
+        val tracker = SwingMotionTracker()
+        var t = 1_000_000_000L
+        val dtNs = 10_000_000L
+
+        // Sweep right via yaw (+gyroY)
+        var peakRight = 0f
+        for (i in 0 until 30) {
+            t += dtNs
+            val state = tracker.onGyroSample(gyroY = 2.5f, gyroZ = 0f, timestampNs = t)
+            if (state.phase > peakRight) peakRight = state.phase
+        }
+        assertTrue("Expected positive gyroY to sweep toward right edge, got $peakRight", peakRight > 0.85f)
+
+        // Sweep back left (-gyroY) -> reversal should recalibrate cleanly
+        var peakLeft = 1f
+        for (i in 0 until 60) {
+            t += dtNs
+            val state = tracker.onGyroSample(gyroY = -2.5f, gyroZ = 0f, timestampNs = t)
+            if (state.phase < peakLeft) peakLeft = state.phase
+        }
+        assertTrue("Expected negative gyroY to sweep back toward left edge, got $peakLeft", peakLeft < 0.15f)
+    }
 }

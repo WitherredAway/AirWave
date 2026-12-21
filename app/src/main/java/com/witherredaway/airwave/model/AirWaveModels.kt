@@ -31,7 +31,7 @@ data class WaveConfig(
     val contentType: ContentType = ContentType.TEXT,
     val text: String = "HELLO!",
     val pixelArt: List<Boolean> = PixelArtPresets.HEART.pixels,
-    val displayMode: DisplayMode = DisplayMode.POV_STRIP,
+    val displayMode: DisplayMode = DisplayMode.SLIT_WINDOW,
     val dotStyle: DotStyle = DotStyle.LED_DOTS,
     val colorMode: ColorMode = ColorMode.SOLID,
     val primaryColorArgb: Long = 0xFF00E5FF,
