@@ -3,8 +3,10 @@ package com.witherredaway.airwave.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,9 +16,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
@@ -24,6 +30,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,12 +43,87 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.witherredaway.airwave.model.NeonPalette
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+@Composable
+fun ColorSelectorRow(
+    selectedArgb: Long,
+    onColorSelected: (Long) -> Unit,
+    pickerTitle: String,
+    modifier: Modifier = Modifier,
+    isActive: Boolean = true,
+    swatchSize: Dp = 36.dp
+) {
+    var showPicker by remember { mutableStateOf(false) }
+    val isCustomSelected = isActive && NeonPalette.SWATCHES.none { it.second == selectedArgb }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(swatchSize)
+                .clip(CircleShape)
+                .background(
+                    if (isCustomSelected) Color(selectedArgb)
+                    else MaterialTheme.colorScheme.surfaceVariant
+                )
+                .border(
+                    width = if (isCustomSelected) 2.5.dp else 1.dp,
+                    color = if (isCustomSelected) Color.White else MaterialTheme.colorScheme.primary,
+                    shape = CircleShape
+                )
+                .clickable { showPicker = true },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.Palette,
+                contentDescription = pickerTitle,
+                tint = if (isCustomSelected) Color.Black else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(swatchSize * 0.52f)
+            )
+        }
+
+        NeonPalette.SWATCHES.forEach { (_, argb) ->
+            val selected = isActive && selectedArgb == argb
+            Box(
+                modifier = Modifier
+                    .size(swatchSize)
+                    .clip(CircleShape)
+                    .background(Color(argb))
+                    .border(
+                        width = if (selected) 2.5.dp else 1.dp,
+                        color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
+                        shape = CircleShape
+                    )
+                    .clickable { onColorSelected(argb) }
+            )
+        }
+    }
+
+    if (showPicker) {
+        ColorPickerDialog(
+            title = pickerTitle,
+            initialColorArgb = selectedArgb,
+            onDismiss = { showPicker = false },
+            onColorSelected = { chosen ->
+                onColorSelected(chosen)
+                showPicker = false
+            }
+        )
+    }
+}
 
 @Composable
 fun ColorPickerDialog(
@@ -121,17 +203,20 @@ fun ColorPickerDialog(
                             .background(hueGradient)
                             .border(1.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
                             .pointerInput(Unit) {
-                                detectTapGestures { offset ->
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    down.consume()
                                     if (size.width > 0) {
-                                        hue = ((offset.x / size.width) * 360f).coerceIn(0f, 360f)
+                                        hue = ((down.position.x / size.width) * 360f).coerceIn(0f, 360f)
                                     }
-                                }
-                            }
-                            .pointerInput(Unit) {
-                                detectDragGestures { change, _ ->
-                                    change.consume()
-                                    if (size.width > 0) {
-                                        hue = ((change.position.x / size.width) * 360f).coerceIn(0f, 360f)
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) break
+                                        change.consume()
+                                        if (size.width > 0) {
+                                            hue = ((change.position.x / size.width) * 360f).coerceIn(0f, 360f)
+                                        }
                                     }
                                 }
                             }
