@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.witherredaway.airwave.data.PresetRepository
 import com.witherredaway.airwave.model.WaveConfig
 import com.witherredaway.airwave.ui.SetupScreen
+import com.witherredaway.airwave.ui.TutorialOverlay
 import com.witherredaway.airwave.ui.WaveScreen
 import com.witherredaway.airwave.ui.theme.AirWaveTheme
 import kotlinx.coroutines.launch
@@ -41,32 +42,66 @@ private fun AirWaveApp() {
 
     val savedConfig by repository.lastConfigFlow.collectAsState(initial = WaveConfig())
     val presets by repository.presetsFlow.collectAsState(initial = PresetRepository.defaultPresets())
+    val hasSeenTutorial by repository.hasSeenTutorialFlow.collectAsState(initial = null)
 
     var activeConfig by remember { mutableStateOf<WaveConfig?>(null) }
     val currentConfig = activeConfig ?: savedConfig
     var isWaving by rememberSaveable { mutableStateOf(false) }
+    var manualTutorialOpen by rememberSaveable { mutableStateOf(false) }
+    var dismissedInitialTutorial by rememberSaveable { mutableStateOf(false) }
 
-    if (isWaving) {
-        BackHandler { isWaving = false }
-        WaveScreen(
-            config = currentConfig,
-            onExit = { isWaving = false }
-        )
-    } else {
-        SetupScreen(
-            config = currentConfig,
-            presets = presets,
-            onConfigChange = { updated ->
-                activeConfig = updated
-                scope.launch { repository.saveLastConfig(updated) }
-            },
-            onSavePreset = { name ->
-                scope.launch { repository.addPreset(name, currentConfig) }
-            },
-            onDeletePreset = { id ->
-                scope.launch { repository.deletePreset(id) }
-            },
-            onLaunchWave = { isWaving = true }
-        )
+    val showTutorial = manualTutorialOpen || (hasSeenTutorial == false && !dismissedInitialTutorial)
+
+    when {
+        isWaving -> {
+            BackHandler { isWaving = false }
+            WaveScreen(
+                config = currentConfig,
+                onExit = { isWaving = false }
+            )
+        }
+        showTutorial -> {
+            BackHandler {
+                manualTutorialOpen = false
+                dismissedInitialTutorial = true
+                scope.launch { repository.markTutorialSeen() }
+            }
+            TutorialOverlay(
+                onDismiss = {
+                    manualTutorialOpen = false
+                    dismissedInitialTutorial = true
+                    scope.launch { repository.markTutorialSeen() }
+                },
+                onTryMirrorTest = {
+                    val mirrorConfig = currentConfig.copy(mirrorMode = true)
+                    activeConfig = mirrorConfig
+                    manualTutorialOpen = false
+                    dismissedInitialTutorial = true
+                    scope.launch {
+                        repository.saveLastConfig(mirrorConfig)
+                        repository.markTutorialSeen()
+                    }
+                    isWaving = true
+                }
+            )
+        }
+        else -> {
+            SetupScreen(
+                config = currentConfig,
+                presets = presets,
+                onConfigChange = { updated ->
+                    activeConfig = updated
+                    scope.launch { repository.saveLastConfig(updated) }
+                },
+                onSavePreset = { name ->
+                    scope.launch { repository.addPreset(name, currentConfig) }
+                },
+                onDeletePreset = { id ->
+                    scope.launch { repository.deletePreset(id) }
+                },
+                onOpenTutorial = { manualTutorialOpen = true },
+                onLaunchWave = { isWaving = true }
+            )
+        }
     }
 }

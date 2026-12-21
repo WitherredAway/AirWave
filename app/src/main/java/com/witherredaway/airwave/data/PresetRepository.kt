@@ -3,6 +3,7 @@ package com.witherredaway.airwave.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -28,6 +29,17 @@ class PresetRepository(private val context: Context) {
 
     private val presetsKey = stringPreferencesKey("saved_presets_json")
     private val lastConfigKey = stringPreferencesKey("last_config_json")
+    private val tutorialSeenKey = booleanPreferencesKey("has_seen_tutorial")
+
+    val hasSeenTutorialFlow: Flow<Boolean?> = context.airWaveDataStore.data.map { prefs ->
+        prefs[tutorialSeenKey] ?: false
+    }
+
+    suspend fun markTutorialSeen() {
+        context.airWaveDataStore.edit { prefs ->
+            prefs[tutorialSeenKey] = true
+        }
+    }
 
     val presetsFlow: Flow<List<SavedPreset>> = context.airWaveDataStore.data.map { prefs ->
         val raw = prefs[presetsKey]
